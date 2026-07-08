@@ -35,6 +35,7 @@
 
 	let eyedropper_supported = false;
 
+	let wrap: HTMLDivElement;
 	let sl_wrap: HTMLDivElement;
 	let hue_wrap: HTMLDivElement;
 
@@ -160,103 +161,136 @@
 		dialog_open = false;
 	}
 
+	function handle_focus_in(event: FocusEvent): void {
+		// The swatch button and the open picker popup are one logical widget.
+		// Only treat this as the widget gaining focus when focus arrives from
+		// outside it, so moving between the swatch and the popup doesn't refire.
+		if (!wrap.contains(event.relatedTarget as Node | null)) {
+			on_focus();
+		}
+	}
+
+	function handle_focus_out(event: FocusEvent): void {
+		// Only fire blur when focus actually leaves the widget. Moving focus from
+		// the swatch into the popup (sliders, hex input, mode buttons) must not
+		// fire blur — that was firing .blur early and swallowing the subsequent
+		// .submit (#12896).
+		if (!wrap.contains(event.relatedTarget as Node | null)) {
+			on_blur();
+		}
+	}
+
 	$effect(() => {
 		update_mouse_from_color(value);
 	});
 </script>
 
 <BlockTitle {show_label} {info}>{label}</BlockTitle>
-<button
-	class="dialog-button"
-	aria-label={label}
-	style:background={value}
-	{disabled}
-	onfocus={on_focus}
-	onblur={on_blur}
-	onclick={() => {
-		update_mouse_from_color(value);
-		dialog_open = !dialog_open;
-	}}
-/>
-
 <svelte:window onmousemove={handle_move} onmouseup={handle_end} />
 
-{#if dialog_open}
-	<div class="color-picker" use:click_outside={handle_click_outside}>
-		<div
-			class="color-gradient"
-			role="slider"
-			aria-label="Saturation and brightness"
-			aria-valuetext={value}
-			tabindex="0"
-			onmousedown={handle_sl_down}
-			style="--hue:{hue}"
-			bind:this={sl_wrap}
-		>
-			<div
-				class="marker"
-				style:transform="translate({sl_marker_pos[0]}px,{sl_marker_pos[1]}px)"
-				style:background={value}
-			/>
-		</div>
-		<div
-			class="hue-slider"
-			role="slider"
-			aria-label="Hue"
-			aria-valuemin={0}
-			aria-valuemax={360}
-			aria-valuenow={Math.round(hue)}
-			tabindex="0"
-			onmousedown={handle_hue_down}
-			bind:this={hue_wrap}
-		>
-			<div
-				class="marker"
-				style:background={"hsl(" + hue + ", 100%, 50%)"}
-				style:transform="translateX({hue_marker_pos}px)"
-			/>
-		</div>
+<!--
+	Wrap the swatch button and the popup in a single focus scope so focus/blur
+	are reported for the widget as a whole (see handle_focus_in/out). Uses
+	display: contents so it adds no box and leaves layout unchanged.
+-->
+<div
+	class="wrap"
+	bind:this={wrap}
+	onfocusin={handle_focus_in}
+	onfocusout={handle_focus_out}
+>
+	<button
+		class="dialog-button"
+		aria-label={label}
+		style:background={value}
+		{disabled}
+		onclick={() => {
+			update_mouse_from_color(value);
+			dialog_open = !dialog_open;
+		}}
+	/>
 
-		<div class="input">
-			<button class="swatch" style:background={value}></button>
-			<div>
-				<div class="input-wrap">
-					<input
-						type="text"
-						bind:value={color_string}
-						onchange={(e) => {
-							value = normalize_color(e.currentTarget.value);
-						}}
-						onkeydown={(e) => {
-							if (e.key === "Enter") {
-								on_submit();
-							}
-						}}
-					/>
-					<button class="eyedropper" onclick={request_eyedropper}>
-						{#if eyedropper_supported}
-							<Eyedropper />
-						{/if}
-					</button>
-				</div>
+	{#if dialog_open}
+		<div class="color-picker" use:click_outside={handle_click_outside}>
+			<div
+				class="color-gradient"
+				role="slider"
+				aria-label="Saturation and brightness"
+				aria-valuetext={value}
+				tabindex="0"
+				onmousedown={handle_sl_down}
+				style="--hue:{hue}"
+				bind:this={sl_wrap}
+			>
+				<div
+					class="marker"
+					style:transform="translate({sl_marker_pos[0]}px,{sl_marker_pos[1]}px)"
+					style:background={value}
+				/>
+			</div>
+			<div
+				class="hue-slider"
+				role="slider"
+				aria-label="Hue"
+				aria-valuemin={0}
+				aria-valuemax={360}
+				aria-valuenow={Math.round(hue)}
+				tabindex="0"
+				onmousedown={handle_hue_down}
+				bind:this={hue_wrap}
+			>
+				<div
+					class="marker"
+					style:background={"hsl(" + hue + ", 100%, 50%)"}
+					style:transform="translateX({hue_marker_pos}px)"
+				/>
+			</div>
 
-				<div class="buttons">
-					{#each modes as [label, value]}
-						<button
-							class="button"
-							class:active={current_mode === value}
-							onclick={() => {
-								current_mode = value;
-							}}>{label}</button
-						>
-					{/each}
+			<div class="input">
+				<button class="swatch" style:background={value}></button>
+				<div>
+					<div class="input-wrap">
+						<input
+							type="text"
+							bind:value={color_string}
+							onchange={(e) => {
+								value = normalize_color(e.currentTarget.value);
+							}}
+							onkeydown={(e) => {
+								if (e.key === "Enter") {
+									on_submit();
+								}
+							}}
+						/>
+						<button class="eyedropper" onclick={request_eyedropper}>
+							{#if eyedropper_supported}
+								<Eyedropper />
+							{/if}
+						</button>
+					</div>
+
+					<div class="buttons">
+						{#each modes as [label, value]}
+							<button
+								class="button"
+								class:active={current_mode === value}
+								onclick={() => {
+									current_mode = value;
+								}}>{label}</button
+							>
+						{/each}
+					</div>
 				</div>
 			</div>
 		</div>
-	</div>
-{/if}
+	{/if}
+</div>
 
 <style>
+	.wrap {
+		display: contents;
+	}
+
 	.dialog-button {
 		display: block;
 		width: var(--size-10);

@@ -431,25 +431,70 @@ describe("Events", () => {
 		expect(change).toHaveBeenCalledTimes(1);
 	});
 
-	test("focus: emitted when swatch is focused", async () => {
+	test("focus: emitted when the widget gains focus", async () => {
 		const result = await render(ColorPicker, default_props);
 		const focus = result.listen("focus");
 
 		const swatch = result.getByRole("button", { name: "Color Picker" });
-		swatch.focus();
+		// focus enters the widget from outside (a real browser fires both the
+		// non-bubbling focus and the bubbling focusin)
+		await fireEvent.focus(swatch, { relatedTarget: document.body });
+		await fireEvent.focusIn(swatch, { relatedTarget: document.body });
 
 		expect(focus).toHaveBeenCalledTimes(1);
 	});
 
-	test("blur: emitted when swatch loses focus", async () => {
+	test("focus: not re-emitted when focus moves within the widget", async () => {
+		const result = await render(ColorPicker, default_props);
+		const focus = result.listen("focus");
+
+		await open_picker(result);
+		const swatch = result.getByRole("button", { name: "Color Picker" });
+		const input = result.getByRole("textbox");
+
+		// enter the widget from outside, then move focus into the popup input
+		await fireEvent.focusIn(swatch, { relatedTarget: document.body });
+		await fireEvent.focusOut(swatch, { relatedTarget: input });
+		await fireEvent.focusIn(input, { relatedTarget: swatch });
+
+		expect(focus).toHaveBeenCalledTimes(1);
+	});
+
+	test("blur: emitted when focus leaves the widget entirely", async () => {
 		const result = await render(ColorPicker, default_props);
 		const blur = result.listen("blur");
 
-		const swatch = result.getByRole("button", { name: "Color Picker" });
-		swatch.focus();
-		await fireEvent.blur(swatch);
+		await open_picker(result);
+		const input = result.getByRole("textbox");
+		// focus leaves the popup for an element outside the widget
+		await fireEvent.blur(input, { relatedTarget: document.body });
+		await fireEvent.focusOut(input, { relatedTarget: document.body });
 
 		expect(blur).toHaveBeenCalledTimes(1);
+	});
+
+	// Regression test for #12896: moving focus from the swatch into the open
+	// picker (sliders / hex input / mode buttons) used to fire the swatch's blur
+	// immediately, firing .blur early and preventing the subsequent .submit.
+	test("blur is not fired when focus moves into the picker, and submit still works", async () => {
+		const result = await render(ColorPicker, default_props);
+		const blur = result.listen("blur");
+		const submit = result.listen("submit");
+
+		await open_picker(result);
+		const swatch = result.getByRole("button", { name: "Color Picker" });
+		const input = result.getByRole("textbox");
+
+		// focus moves from the swatch into the popup's hex input. A real browser
+		// fires the swatch's (non-bubbling) blur and the bubbling focusout; the
+		// widget as a whole has NOT lost focus, so .blur must not fire...
+		await fireEvent.blur(swatch, { relatedTarget: input });
+		await fireEvent.focusOut(swatch, { relatedTarget: input });
+		// ...and pressing Enter in the hex input still dispatches submit.
+		await fireEvent.keyDown(input, { key: "Enter" });
+
+		expect(blur).not.toHaveBeenCalled();
+		expect(submit).toHaveBeenCalledTimes(1);
 	});
 });
 
